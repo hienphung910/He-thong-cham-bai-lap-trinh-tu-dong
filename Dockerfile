@@ -44,12 +44,19 @@ FROM eclipse-temurin:17-jdk-jammy@sha256:96ac8197b2cbc2bb0f9fbcbf91dbb0015f43b3c
 #              Moi tai khoan la mot "o cham": 4 bai cham song song, khong dung vao tien trinh cua nhau.
 # May chu goi "sudo -u ojrunnerN ..." cho tung lan chay; file sudoers duoi day chi cho phep dung
 # mot huong do (codehub -> cac tai khoan ojrunner), khong cho len root.
+#
+# UID cua tai khoan sandbox DAT CO DINH o 50001-50004, khong de useradd --system tu cap (999, 998, 997...):
+# gioi han so tien trinh (RLIMIT_NPROC) dem theo UID tren CA MAY CHU VAT LY, khong theo container. Nen tang
+# chay nhieu container cua nhieu khach tren cung mot may; UID he thong pho bien bi container khac dung chung
+# thi tien trinh cua ho bi tinh vao gioi han cua minh -> g++ bao "vfork: Resource temporarily unavailable".
 RUN apt-get update \
  && apt-get install -y --no-install-recommends g++ python3 sudo \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --create-home --home-dir /home/codehub codehub \
+ && uid=50001 \
  && for u in ojrunner ojrunner2 ojrunner3 ojrunner4; do \
-      useradd --system --create-home --home-dir /home/$u --shell /usr/sbin/nologin $u; \
+      useradd --uid $uid --user-group --create-home --home-dir /home/$u --shell /usr/sbin/nologin $u; \
+      uid=$((uid + 1)); \
     done \
  && chmod 750 /home/codehub \
  && printf '%s\n' \

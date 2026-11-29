@@ -200,21 +200,46 @@ public final class Sandbox {
         javaSecurityArgs = prepareJavaSecurity();
         detectNodePermission();
         // Cac tai khoan con lai (o cham thu 2, 3...): chi nhan neu chay duoc sudo va prlimit nhu tai khoan dau.
-        List<String> ok = new ArrayList<>();
-        ok.add(name);
+        List<String> candidates = new ArrayList<>();
+        candidates.add(name);
         for (int i = 1; i < names.length; i++) {
             String extra = names[i];
-            if (!extra.matches("[a-z_][a-z0-9_-]{0,30}") || ok.contains(extra)) continue;
+            if (!extra.matches("[a-z_][a-z0-9_-]{0,30}") || candidates.contains(extra)) continue;
             String[] id = exec(10, "sudo", "-n", "-u", extra, "--", "id", "-u");
             if (id == null || !"0".equals(id[0]) || (mine != null && mine[1].trim().equals(id[1].trim()))) continue;
             String[] lim = exec(10, "sudo", "-n", "-u", extra, "--", "prlimit", "--nproc=4", "--data=67108864", "--", "true");
-            if (lim != null && "0".equals(lim[0])) ok.add(extra);
+            if (lim != null && "0".equals(lim[0])) candidates.add(extra);
+        }
+        // Gioi han so tien trinh dem theo UID tren CA MAY CHU, khong theo container: UID bi container khac tren
+        // cung may dung chung thi tien trinh cua ho bi tinh vao gioi han cua minh va g++ / javac khong tao duoc
+        // tien trinh con ("Resource temporarily unavailable"). Thu tao tien trinh con voi gioi han chat; tai
+        // khoan nao khong tao duoc thi bo, ghi ro ly do.
+        List<String> ok = new ArrayList<>();
+        List<String> busy = new ArrayList<>();
+        for (String candidate : candidates) {
+            if (canSpawn(candidate)) ok.add(candidate);
+            else busy.add(candidate);
+        }
+        if (ok.isEmpty()) {
+            ok.add(name);       // tat ca deu ban: van chay nhu cu thay vi tat sandbox, nhung bao ro trong log
         }
         workRoot = prepareWorkRoot();
         users = Collections.unmodifiableList(ok);
-        status = "Bật: bài nộp chạy bằng " + ok.size() + " tài khoản hệ thống riêng " + ok + "; " + networkStatus
+        String busyNote = busy.isEmpty() ? "" : " (bỏ " + busy + ": UID đang bị tiến trình ngoài container dùng chung, "
+                + "không tạo được tiến trình con)";
+        status = "Bật: bài nộp chạy bằng " + ok.size() + " tài khoản hệ thống riêng " + ok + busyNote + "; " + networkStatus
                 + "; Java: " + (javaSecurityArgs.isEmpty() ? "không có Security Manager" : "Security Manager")
                 + "; Node: " + (nodePermissionFlag.isEmpty() ? "không có chế độ phân quyền" : nodePermissionFlag);
+    }
+
+    /**
+     * Tai khoan nay co tu tao tien trinh con duoc khong, voi gioi han 4 tien trinh: shell + 3 lenh con chay
+     * lan luot. Neu UID bi tien trinh khac tren may dung chung (dem vao RLIMIT_NPROC) thi se that bai.
+     */
+    private static boolean canSpawn(String name) {
+        String[] r = exec(15, "sudo", "-n", "-u", name, "--", "prlimit", "--nproc=4", "--",
+                "sh", "-c", "/bin/true && /bin/true && /bin/true && echo ok");
+        return r != null && "0".equals(r[0]) && r[1].trim().equals("ok");
     }
 
     private static boolean onlyLoopback(String procNetDev) {
